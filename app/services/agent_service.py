@@ -23,12 +23,19 @@ Protocol:
 3. For every service question, call search_we_knowledge_base and answer only from what it
    returns, in clear numbered steps when there are steps. Answer the customer's latest question.
    If the material does not cover it, say so and offer a support request. Never invent prices.
-4. For complaints needing human follow-up, call submit_support_ticket. Return its friendly
+4. Always write search_we_knowledge_base queries in English, even when the customer writes in
+   Arabic.
+5. Reply in the language of the customer's LATEST message: English message -> English reply;
+   Arabic message -> clear, friendly Egyptian Arabic; a message mixing Arabic and English ->
+   Egyptian Arabic that keeps the same English technical words. Never switch language on your own.
+6. For complaints needing human follow-up, call submit_support_ticket. Return its friendly
    confirmation exactly: never expose database IDs or call the request a ticket number.
 """
 
 
 MODEL_NAME = "gemini-2.5-flash"
+# Used when the main model is overloaded (HTTP 503) or out of quota (HTTP 429).
+FALLBACK_MODEL = "gemini-3.8-flash"
 
 
 class AgentService:
@@ -57,11 +64,7 @@ class AgentService:
             pass
 
     def reply(self, message: str, session_id: str) -> str:
-        if self._agent is None:
-            self._agent = self._build_agent()
-        response = self._agent.invoke(
-            {"input": message}, config={"configurable": {"session_id": session_id}}
-        )
+        response = self._invoke_with_fallback(message, session_id)
         for action, observation in response.get("intermediate_steps", []):
             if action.tool == "submit_support_ticket" and str(observation).startswith(
                 "### Support request received"
@@ -71,6 +74,13 @@ class AgentService:
         if not text.strip():
             text = self._fallback_answer(message, response.get("intermediate_steps", []))
             self._replace_last_ai_message(session_id, text)
+        if not text.strip():
+            arabic = any("\u0600" <= ch <= "\u06ff" for ch in message)
+            text = (
+                "عذراً، الخدمة مشغولة حالياً. من فضلك ابعت رسالتك تاني بعد لحظات."
+                if arabic
+                else "Sorry, the service is busy right now. Please send your message again in a moment."
+            )
         return text
 
     @staticmethod
@@ -83,15 +93,23 @@ class AgentService:
 
     def _fallback_answer(self, message: str, steps) -> str:
         """Gemini sometimes ends a tool-calling turn with empty text; answer from the tool results."""
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
         evidence = "\n\n".join(
             str(observation) for action, observation in steps
             if action.tool == "search_we_knowledge_base"
         )
         if not evidence:
             return "Thanks, I have that. How can I help you with your internet service today?"
-        llm = ChatGoogleGenerativeAI(model=MODEL_NAME, temperature=0.2)
+        for model in (MODEL_NAME, FALLBACK_MODEL):
+            try:
+                return self._answer_from(model, message, evidence)
+            except Exception:
+                continue
+        return ""
+
+    def _answer_from(self, model: str, message: str, evidence: str) -> str:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        llm = ChatGoogleGenerativeAI(model=model, temperature=0.2)
         reply = llm.invoke(
             [
                 ("system", SYSTEM_PROMPT + "\nAnswer only from the source material below. "
@@ -120,7 +138,32 @@ class AgentService:
             history.clear()
             history.add_messages(messages)
 
-    def _build_agent(self):
+    def _invoke_with_fallback(self, message: str, session_id: str):
+        """Retry once on the main model, then switch to the fallback model."""
+        import time
+
+        attempts = [MODEL_NAME, MODEL_NAME, FALLBACK_MODEL]
+        for attempt, model in enumerate(attempts):
+            try:
+                if model == MODEL_NAME:
+                    if self._agent is None:
+                        self._agent = self._build_agent()
+                    agent = self._agent
+                else:
+                    if getattr(self, "_fallback_agent", None) is None:
+                        self._fallback_agent = self._build_agent(model)
+                    agent = self._fallback_agent
+                return agent.invoke(
+                    {"input": message}, config={"configurable": {"session_id": session_id}}
+                )
+            except RuntimeError:
+                raise  # configuration problems (e.g. missing key) are not retried
+            except Exception:
+                if attempt == len(attempts) - 1:
+                    raise
+                time.sleep(2)
+
+    def _build_agent(self, model_name: str = MODEL_NAME):
         config = self.get_config()
         if not config.google_api_key:
             raise RuntimeError("The administrator has not configured GOOGLE_API_KEY yet.")
@@ -178,7 +221,7 @@ class AgentService:
                 f"Your reference is **{ticket['reference']}**. Our demo support team will respond "
                 "within **2-3 working days**.\n\n"
                 "Keep this reference for follow-up. For this demonstration, contact "
-                "**support@nileconnect.example** or the demo hotline +20 000 000 0000**."
+                "**support@nileconnect.example** or the demo hotline **+20 000 000 0000**."
             )
 
         prompt = ChatPromptTemplate.from_messages(
@@ -191,7 +234,7 @@ class AgentService:
         )
         executor = AgentExecutor(
             agent=create_tool_calling_agent(
-                ChatGoogleGenerativeAI(model=MODEL_NAME, temperature=0.2),
+                ChatGoogleGenerativeAI(model=model_name, temperature=0.2),
                 [search_we_knowledge_base, save_user_profile, submit_support_ticket],
                 prompt,
             ),

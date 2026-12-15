@@ -188,7 +188,7 @@ function App() {
               {messages.map((item, index) => (
                 <article key={`${item.role}-${index}`} className={`message ${item.role}`}>
                   {item.role === "assistant" && <span className="message-mark">N</span>}
-                  {item.role === "assistant" ? <div className="markdown"><ReactMarkdown>{item.text}</ReactMarkdown></div> : <p>{item.text}</p>}
+                  {item.role === "assistant" ? <div className="markdown" dir="auto"><ReactMarkdown>{item.text}</ReactMarkdown></div> : <p dir="auto">{item.text}</p>}
                 </article>
               ))}
               {isSending && <article className="message assistant loading"><span className="message-mark">N</span><LoaderCircle size={17} /> Thinking</article>}
@@ -198,6 +198,7 @@ function App() {
 
         <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
           <textarea
+            dir="auto"
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }}
@@ -214,7 +215,7 @@ function App() {
 
       <footer id="disclaimer" className="disclaimer">
         <ShieldCheck size={15} />
-        <p><strong>Independent portfolio demonstration.</strong> Nile Connect Support AI is not affiliated with, endorsed by, or operated by Telecom Egypt, WE, or any telecom provider. Demonstration knowledge content is adapted from the public Kaggle dataset <a href="https://www.kaggle.com/datasets/mahmoudramadan025/we-telecom-scraped-data" target="_blank" rel="noreferrer">WE Telecom Scraped Data <ArrowUpRight size={12} /></a> and may be incomplete or inaccurate. Do not provide real personal, billing, or account data.</p>
+        <p><strong>Independent portfolio demonstration.</strong> Nile Connect Support AI is not affiliated with, endorsed by, or operated by Telecom Egypt, WE, or any telecom provider. Plans, prices and policies are fictional demo content written for this project. Do not provide real personal, billing, or account data.</p>
       </footer>
 
       {drawerOpen && (

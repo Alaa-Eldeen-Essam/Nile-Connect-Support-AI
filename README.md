@@ -2,7 +2,7 @@
 
 A Dockerized FastAPI and React portfolio demonstration extracted from a LangChain support-agent notebook. It uses Gemini tool calling, a Qdrant-backed knowledge base, customer-profile validation, support-request references, and persisted chat history.
 
-> **Independent demonstration:** Nile Connect Support AI is not affiliated with, endorsed by, or operated by Telecom Egypt, WE, or any telecom provider. Its demonstration content is adapted from the public [WE Telecom Scraped Data](https://www.kaggle.com/datasets/mahmoudramadan025/we-telecom-scraped-data) dataset and may be incomplete or inaccurate. Do not enter real personal, account, or billing data.
+> **Independent demonstration:** Nile Connect Support AI is not affiliated with, endorsed by, or operated by Telecom Egypt, WE, or any telecom provider. Its plans, prices and policies are fictional demo content in `knowledge_base/`. It answers in English or Egyptian Arabic. Do not enter real personal, account, or billing data.
 
 ## What you need
 
