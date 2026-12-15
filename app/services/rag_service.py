@@ -26,8 +26,8 @@ class RagService:
             embedding=embeddings,
         )
 
-    def ensure_index(self) -> int:
-        """Create a missing collection only; existing knowledge is never deleted."""
+    def ensure_index(self, rebuild: bool = False) -> int:
+        """Create a missing collection; with rebuild=True, re-index knowledge_base/ from scratch."""
         from langchain_core.documents import Document
         from langchain_huggingface import HuggingFaceEmbeddings
         from langchain_qdrant import QdrantVectorStore
@@ -35,6 +35,8 @@ class RagService:
         from qdrant_client.http.models import Distance, VectorParams
 
         client = self._client()
+        if rebuild and client.collection_exists(self.config.qdrant_collection):
+            client.delete_collection(self.config.qdrant_collection)
         collection_exists = client.collection_exists(self.config.qdrant_collection)
         if collection_exists:
             point_count = client.count(
@@ -55,7 +57,7 @@ class RagService:
         if not documents:
             raise RuntimeError("No Markdown files were found in knowledge_base/.")
 
-        splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+        splitter = RecursiveCharacterTextSplitter(chunk_size=1200, chunk_overlap=100)
         chunks = splitter.split_documents(documents)
         if not collection_exists:
             client.create_collection(

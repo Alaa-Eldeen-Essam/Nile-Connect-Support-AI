@@ -20,11 +20,15 @@ Protocol:
    age, and city. Ask only for the fields that are missing.
 2. Once all fields are provided, immediately call save_user_profile. Do not provide technical or
    billing help until it succeeds.
-3. Use search_we_knowledge_base for public telecom source material, router configuration,
-   troubleshooting, and billing. Do not invent policies or claim provider affiliation.
+3. For every service question, call search_we_knowledge_base and answer only from what it
+   returns, in clear numbered steps when there are steps. Answer the customer's latest question.
+   If the material does not cover it, say so and offer a support request. Never invent prices.
 4. For complaints needing human follow-up, call submit_support_ticket. Return its friendly
    confirmation exactly: never expose database IDs or call the request a ticket number.
 """
+
+
+MODEL_NAME = "gemini-2.5-flash"
 
 
 class AgentService:
@@ -42,6 +46,16 @@ class AgentService:
     def reload(self) -> None:
         self._agent = None
 
+    def warm_up(self) -> None:
+        try:
+            if self._agent is None:
+                self._agent = self._build_agent()
+            from app.services.rag_service import RagService
+
+            RagService(self.get_config()).vector_store().similarity_search("warm up", k=1)
+        except Exception:  # Missing key or services: the first chat request reports it.
+            pass
+
     def reply(self, message: str, session_id: str) -> str:
         if self._agent is None:
             self._agent = self._build_agent()
@@ -53,13 +67,58 @@ class AgentService:
                 "### Support request received"
             ):
                 return str(observation)
-        output = response["output"]
+        text = self._text(response.get("output"))
+        if not text.strip():
+            text = self._fallback_answer(message, response.get("intermediate_steps", []))
+            self._replace_last_ai_message(session_id, text)
+        return text
+
+    @staticmethod
+    def _text(output) -> str:
         if isinstance(output, list):
             return "".join(
-                item.get("text", str(item)) if isinstance(item, dict) else str(item)
-                for item in output
+                item.get("text", "") if isinstance(item, dict) else str(item) for item in output
             )
-        return str(output)
+        return "" if output is None else str(output)
+
+    def _fallback_answer(self, message: str, steps) -> str:
+        """Gemini sometimes ends a tool-calling turn with empty text; answer from the tool results."""
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        evidence = "\n\n".join(
+            str(observation) for action, observation in steps
+            if action.tool == "search_we_knowledge_base"
+        )
+        if not evidence:
+            return "Thanks, I have that. How can I help you with your internet service today?"
+        llm = ChatGoogleGenerativeAI(model=MODEL_NAME, temperature=0.2)
+        reply = llm.invoke(
+            [
+                ("system", SYSTEM_PROMPT + "\nAnswer only from the source material below. "
+                 "If it does not contain the answer, say so and offer a support request.\n\n"
+                 + evidence),
+                ("user", message),
+            ]
+        )
+        return self._text(reply.content) or "Sorry, I could not find that. Shall I open a support request?"
+
+    def _replace_last_ai_message(self, session_id: str, text: str) -> None:
+        """Keep the stored chat history consistent so the next turn does not re-answer this one."""
+        from langchain_core.messages import AIMessage
+        from langchain_mongodb import MongoDBChatMessageHistory
+
+        config = self.get_config()
+        history = MongoDBChatMessageHistory(
+            session_id=session_id,
+            connection_string=config.mongo_uri,
+            database_name=config.mongo_db,
+            collection_name="chat_history",
+        )
+        messages = list(history.messages)
+        if messages and messages[-1].type == "ai" and not self._text(messages[-1].content).strip():
+            messages[-1] = AIMessage(content=text)
+            history.clear()
+            history.add_messages(messages)
 
     def _build_agent(self):
         config = self.get_config()
@@ -81,8 +140,9 @@ class AgentService:
 
         @tool("search_we_knowledge_base")
         def search_we_knowledge_base(query: str) -> str:
-            """Search public telecom source material for support, router, billing, and plans."""
-            documents = rag.vector_store().similarity_search(query, k=3)
+            """Search the Nile Connect help centre: plans and prices, router and Wi-Fi setup,
+            outages, slow speed, bills and payment, moving, cancelling and support hours."""
+            documents = rag.vector_store().similarity_search(query, k=4)
             if not documents:
                 return "No relevant source material was found."
             return "\n\n".join(document.page_content for document in documents)
@@ -131,7 +191,7 @@ class AgentService:
         )
         executor = AgentExecutor(
             agent=create_tool_calling_agent(
-                ChatGoogleGenerativeAI(model="gemini-2.5-flash-lite", temperature=0.2),
+                ChatGoogleGenerativeAI(model=MODEL_NAME, temperature=0.2),
                 [search_we_knowledge_base, save_user_profile, submit_support_ticket],
                 prompt,
             ),
@@ -149,9 +209,18 @@ class AgentService:
                 collection_name="chat_history",
             )
 
+        from langchain_core.runnables import RunnableLambda
+
+        def run_executor(inputs, config):
+            # Gemini returns content as a list of parts; history needs plain text.
+            result = executor.invoke(inputs, config)
+            result["output"] = self._text(result.get("output"))
+            return result
+
         return RunnableWithMessageHistory(
-            executor,
+            RunnableLambda(run_executor),
             history,
             input_messages_key="input",
+            output_messages_key="output",
             history_messages_key="chat_history",
         )

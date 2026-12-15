@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -14,6 +15,9 @@ from app.services.application import ApplicationServices
 async def lifespan(app: FastAPI):
     app.state.services = ApplicationServices(AppConfig.from_env())
     app.state.services.load_runtime_settings()
+    # Build the agent (embedding model + knowledge-base index) in the background so the
+    # first chat message does not wait for it.
+    threading.Thread(target=app.state.services.agent.warm_up, daemon=True).start()
     yield
     app.state.services.close()
 
