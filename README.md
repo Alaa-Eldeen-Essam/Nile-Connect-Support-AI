@@ -4,6 +4,18 @@ A Dockerized FastAPI and React portfolio demonstration extracted from a LangChai
 
 > **Independent demonstration:** Nile Connect Support AI is not affiliated with, endorsed by, or operated by Telecom Egypt, WE, or any telecom provider. Its plans, prices and policies are fictional demo content in `knowledge_base/`. It answers in English or Egyptian Arabic. Do not enter real personal, account, or billing data.
 
+
+## Screenshots
+
+**Chat in English: troubleshooting, then a support request with a reference number**
+![Chat in English: troubleshooting, then a support request with a reference number](docs/screenshots/nile_english.png)
+
+**Same flow in Egyptian Arabic**
+![Same flow in Egyptian Arabic](docs/screenshots/nile_arabic.png)
+
+**Mixed Arabic/English in one conversation**
+![Mixed Arabic/English in one conversation](docs/screenshots/nile_mixed.png)
+
 ## What you need
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
