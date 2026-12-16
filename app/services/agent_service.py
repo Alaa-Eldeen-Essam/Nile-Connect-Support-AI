@@ -79,7 +79,8 @@ class AgentService:
             text = (
                 "عذراً، الخدمة مشغولة حالياً. من فضلك ابعت رسالتك تاني بعد لحظات."
                 if arabic
-                else "Sorry, the service is busy right now. Please send your message again in a moment."
+                else "Sorry, the service is busy right now. "
+                "Please send your message again in a moment."
             )
         return text
 
@@ -92,9 +93,10 @@ class AgentService:
         return "" if output is None else str(output)
 
     def _fallback_answer(self, message: str, steps) -> str:
-        """Gemini sometimes ends a tool-calling turn with empty text; answer from the tool results."""
+        """Gemini may end a tool-calling turn with empty text; answer from the tool results."""
         evidence = "\n\n".join(
-            str(observation) for action, observation in steps
+            str(observation)
+            for action, observation in steps
             if action.tool == "search_we_knowledge_base"
         )
         if not evidence:
@@ -112,13 +114,17 @@ class AgentService:
         llm = ChatGoogleGenerativeAI(model=model, temperature=0.2)
         reply = llm.invoke(
             [
-                ("system", SYSTEM_PROMPT + "\nAnswer only from the source material below. "
-                 "If it does not contain the answer, say so and offer a support request.\n\n"
-                 + evidence),
+                (
+                    "system",
+                    SYSTEM_PROMPT + "\nAnswer only from the source material below. "
+                    "If it does not contain the answer, say so and offer a support request.\n\n"
+                    + evidence,
+                ),
                 ("user", message),
             ]
         )
-        return self._text(reply.content) or "Sorry, I could not find that. Shall I open a support request?"
+        fallback = "Sorry, I could not find that. Shall I open a support request?"
+        return self._text(reply.content) or fallback
 
     def _replace_last_ai_message(self, session_id: str, text: str) -> None:
         """Keep the stored chat history consistent so the next turn does not re-answer this one."""
