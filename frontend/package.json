@@ -13,7 +13,7 @@
     "react": "latest",
     "react-dom": "latest",
     "react-markdown": "latest",
-    "vite": "latest"
+    "vite": "^8.4.4"
   },
   "devDependencies": {}
 }
